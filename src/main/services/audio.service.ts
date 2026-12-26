@@ -3,6 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { assertSafePathSegment } from '../../shared/path-safety';
 
 const execFileAsync = promisify(execFile);
 
@@ -19,6 +20,7 @@ function getFFmpegPath(): string {
 }
 
 function getRecordingsDir(meetingId: string): string {
+  assertSafePathSegment(meetingId, 'meeting id');
   const dir = path.join(app.getPath('userData'), 'recordings', meetingId);
   fs.mkdirSync(dir, { recursive: true });
   return dir;
@@ -29,11 +31,23 @@ function getRecordingsDir(meetingId: string): string {
  * `recordings/` (new) and `temp/` (legacy) locations.
  */
 function resolveAudioDir(meetingId: string): string | null {
+  assertSafePathSegment(meetingId, 'meeting id');
   const recordings = path.join(app.getPath('userData'), 'recordings', meetingId);
   if (fs.existsSync(recordings)) return recordings;
   const temp = path.join(app.getPath('userData'), 'temp', meetingId);
   if (fs.existsSync(temp)) return temp;
   return null;
+}
+
+/** Guards paths handed over by the renderer: only files under the audio folders are fair game. */
+export function assertRecordingPath(filePath: string): string {
+  const resolved = path.resolve(filePath);
+  const inside = ['recordings', 'temp'].some(folder => {
+    const relative = path.relative(path.join(app.getPath('userData'), folder), resolved);
+    return relative !== '' && relative.split(path.sep)[0] !== '..' && !path.isAbsolute(relative);
+  });
+  if (!inside) throw new Error(`Path is outside the recordings folder: ${filePath}`);
+  return resolved;
 }
 
 export async function saveAudioChunk(
@@ -42,6 +56,8 @@ export async function saveAudioChunk(
   buffer: ArrayBuffer,
   prefix?: string
 ): Promise<string> {
+  if (!Number.isInteger(chunkIndex) || chunkIndex < 0) throw new Error(`Invalid chunk index: ${chunkIndex}`);
+  if (prefix) assertSafePathSegment(prefix, 'chunk prefix');
   const dir = getRecordingsDir(meetingId);
   const fileName = prefix ? `${prefix}_chunk_${chunkIndex}.webm` : `chunk_${chunkIndex}.webm`;
   const filePath = path.join(dir, fileName);
@@ -143,6 +159,7 @@ export function cleanupOrphanAudio(knownMeetingIds: string[]): number {
 }
 
 export function cleanupMeetingAudio(meetingId: string): void {
+  assertSafePathSegment(meetingId, 'meeting id');
   // Clean both possible locations
   for (const folder of ['recordings', 'temp']) {
     const dir = path.join(app.getPath('userData'), folder, meetingId);

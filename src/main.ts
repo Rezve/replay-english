@@ -32,6 +32,15 @@ const createWindow = () => {
     },
   });
 
+  // The preload API must only ever be reachable from the app's own page. Hash routing
+  // and reloads stay on the same document; anything else (a dropped file, a link) is refused.
+  const { webContents } = mainWindow;
+  webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  webContents.on('will-navigate', (event, url) => {
+    const documentOf = (address: string) => address.split('#')[0];
+    if (documentOf(url) !== documentOf(webContents.getURL())) event.preventDefault();
+  });
+
   // Register IPC handlers
   registerAllIpcHandlers(mainWindow);
 
