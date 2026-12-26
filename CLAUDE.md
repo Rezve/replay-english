@@ -41,7 +41,7 @@ What the tests are really guarding: that **a failed analysis can never read as a
 
 ## Stack
 
-- Electron 40 + React 19 + TypeScript (Electron Forge with Vite plugin)
+- Electron 42 + React 19 + TypeScript (Electron Forge with Vite plugin)
 - Tailwind CSS v3 via PostCSS (NOT Vite plugin — ESM-only packages break Electron Forge's Vite plugin)
 - SQLite via better-sqlite3 + Drizzle ORM
 - Whisper.cpp (local STT) + Ollama with qwen2.5:7b (grammar analysis)
