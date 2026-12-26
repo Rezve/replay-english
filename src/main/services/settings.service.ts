@@ -7,6 +7,7 @@ import {
   parseAnalyses,
   type AnalysisKind,
 } from '../../shared/constants';
+import type { LlmTarget } from '../../shared/llm';
 import type {
   AppSettings,
   ContextAnalysisType,
@@ -53,6 +54,9 @@ export async function getSettings(): Promise<AppSettings> {
 
   cached = {
     whisperModel: map['whisperModel'] || DEFAULT_SETTINGS.whisperModel,
+    llmProvider: map['llmProvider'] === 'openrouter' ? 'openrouter' : 'ollama',
+    openrouterModel: map['openrouterModel'] ?? DEFAULT_SETTINGS.openrouterModel,
+    openrouterPrivateOnly: bool('openrouterPrivateOnly', DEFAULT_SETTINGS.openrouterPrivateOnly),
     ollamaModel: map['ollamaModel'] || DEFAULT_SETTINGS.ollamaModel,
     ollamaHost: map['ollamaHost'] || DEFAULT_SETTINGS.ollamaHost,
     transcriptionLanguage: map['transcriptionLanguage'] || DEFAULT_SETTINGS.transcriptionLanguage,
@@ -71,6 +75,10 @@ export async function getSettings(): Promise<AppSettings> {
 }
 
 export async function updateSettings(updates: Partial<AppSettings>): Promise<void> {
+  // The table also holds the encrypted API key, which only secrets.service may write.
+  const unknown = Object.keys(updates).filter(key => !(key in DEFAULT_SETTINGS));
+  if (unknown.length > 0) throw new Error(`Unknown setting: ${unknown.join(', ')}`);
+
   const db = getDb();
   for (const [key, value] of Object.entries(updates)) {
     const stringValue = String(value);
@@ -82,6 +90,13 @@ export async function updateSettings(updates: Partial<AppSettings>): Promise<voi
     }
   }
   invalidateSettings();
+}
+
+/** The engine and model a run should use. */
+export function llmTargetFor(settings: AppSettings): LlmTarget {
+  return settings.llmProvider === 'openrouter'
+    ? { provider: 'openrouter', model: settings.openrouterModel }
+    : { provider: 'ollama', model: settings.ollamaModel };
 }
 
 /** The grammar standard that applies to a recording mode. */

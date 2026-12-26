@@ -44,8 +44,8 @@ What the tests are really guarding: that **a failed analysis can never read as a
 - Electron 42 + React 19 + TypeScript (Electron Forge with Vite plugin)
 - Tailwind CSS v3 via PostCSS (NOT Vite plugin — ESM-only packages break Electron Forge's Vite plugin)
 - SQLite via better-sqlite3 + Drizzle ORM
-- Whisper.cpp (local STT) + Ollama with qwen2.5:7b (grammar analysis)
-- All processing is fully local — no cloud APIs
+- Whisper.cpp (local STT) + Ollama with qwen2.5:7b (grammar analysis, default) or OpenRouter (opt-in, user's own API key)
+- Transcription is always local; audio never leaves the machine. Only OpenRouter analysis sends transcript text out
 
 ## Architecture
 
@@ -74,7 +74,10 @@ What the tests are really guarding: that **a failed analysis can never read as a
 **Services** (`src/main/services/*.service.ts`):
 - `whisper.service.ts`: Runs `resources/whisper/whisper-cli.exe`, outputs JSON. Dev vs prod paths differ.
 - `settings.service.ts`: The only typed reader of the `settings` table (cached; `invalidate()` on write). `analysesFor`/`grammarModeFor` resolve what to run per recording mode.
-- `ollama.service.ts`: Calls Ollama at the configurable `ollamaHost`. Every call returns `LlmResult<T>` — never `[]`/`null` — with 3 attempts and backoff, and an explicit `num_ctx`. Long transcripts are chunked on paragraph boundaries and merged per analysis type.
+- `llm.service.ts`: Prompts and every analysis call, for either engine. Takes an `LlmTarget` (provider + model) resolved once per run by `llmTargetFor`, so changing the setting mid-run cannot mix engines. Every call returns `LlmResult<T>` — never `[]`/`null` — with up to 3 attempts and backoff. Reasons where `stopsRun` is true (`shared/llm.ts`: bad key, no credits, missing model, exhausted rate limit) fail the rest of the run at once instead of repeating per batch. Long transcripts are chunked on paragraph boundaries and merged per analysis type.
+- `ollama.service.ts`: Ollama client at the configurable `ollamaHost`: discovery, pull, and one raw chat call with an explicit `num_ctx`.
+- `openrouter.service.ts`: The same raw chat call over `fetch`, plus the model list and key check. Request building and error mapping are pure, in `shared/openrouter.ts`. Requests set `require_parameters`, so only send parameters the model lists, or no provider will match.
+- `secrets.service.ts`: The OpenRouter key, encrypted with `safeStorage`. It lives in the `settings` table but is **not** an `AppSettings` field: the renderer reads and writes that whole object, and must only ever see `{ configured, last4 }`.
 - `audio.service.ts`: FFmpeg converts WebM→16kHz mono WAV. Chunks stored in `userData/recordings/{meetingId}/`. `getWavDurationSeconds` reads the RIFF header so segment timestamps use measured chunk lengths.
 - `analysis.service.ts`: `runAnalysis` is the single entry point for analysing a transcribed meeting — every path calls it and branches on its returned `cancelled` flag, never on a re-read status. Also owns sentence derivation and `recalculateMeetingMetrics`.
 - `patterns.service.ts`: Validates the model's `rule_key` against the seeded vocabulary (unknown → `<category>.other`), upserts patterns, and rebuilds counters plus the mastery state machine from stored rows.
@@ -91,7 +94,7 @@ What the tests are really guarding: that **a failed analysis can never read as a
 1. Convert each chunk WebM→WAV with FFmpeg (unprefixed for solo, `mic_` for meetings)
 2. Transcribe with Whisper chunk by chunk (`transcription.service.ts`) → save segments, stamping timestamps from measured WAV durations. Each chunk's outcome is a `transcript_chunks` row (`ok`/`failed`, model, duration); a failed chunk no longer aborts the run. `ProcessMeetingOptions.resume` redoes only chunks without an `ok` row, and `whisperModel` overrides the setting for that run — this is how the report's "Retry these parts" and "Retranscribe with another model" work
 3. Derive `sentences` via `splitIntoSentences` — these are the unit the LLM is asked about and the denominator of the metric
-4. `runAnalysis`: batch sentences → Ollama → mark each sentence `clean` / `has_mistake` / `failed`, locate each mistake's span once, assign its pattern
+4. `runAnalysis`: batch sentences → LLM → mark each sentence `clean` / `has_mistake` / `failed`, locate each mistake's span once, assign its pattern
 5. Context analyses, each stored with `status: 'ok' | 'failed'`
 6. `recalculateMeetingMetrics` sets the clean-sentence rate and `analysis_state`
 
@@ -106,7 +109,7 @@ What the tests are really guarding: that **a failed analysis can never read as a
 - **`better-sqlite3` must be in `asar.unpack`** in forge packager config
 - **Path alias:** `@shared/*` → `src/shared/*` (configured in tsconfig)
 - **Never write an empty result on LLM failure.** A missing or empty row renders identically to "nothing found", which is how outages used to hide. Record the failure (`sentences.status='failed'`, `meeting_analyses.status='failed'`) instead.
-- **Pure logic belongs in `src/shared/`** so it can be exercised without Electron: `sentences.ts` (splitter), `highlight.ts` (span location + segmentation), `metrics.ts`, `transcript.ts`
+- **Pure logic belongs in `src/shared/`** so it can be exercised without Electron: `sentences.ts` (splitter), `highlight.ts` (span location + segmentation), `metrics.ts`, `transcript.ts`, `llm.ts`, `openrouter.ts`
 
 ## Conventions
 
@@ -118,7 +121,7 @@ What the tests are really guarding: that **a failed analysis can never read as a
 
 ## Runtime Prerequisites
 
-- Ollama installed and running — `localhost:11434` by default, configurable via the `ollamaHost` setting (Settings → Engine)
+- Not needed when analysis runs on OpenRouter: Ollama installed and running — `localhost:11434` by default, configurable via the `ollamaHost` setting (Settings → Engine)
 - Model pulled: `ollama pull qwen2.5:7b`
 - Whisper binary + CUDA DLLs in `resources/whisper/`
 - Whisper model downloaded via Setup page (stored in `userData/models/`)

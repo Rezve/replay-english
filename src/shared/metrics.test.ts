@@ -71,7 +71,7 @@ describe('formatCleanRate', () => {
 
     it('tells the user how to recover', () => {
       const display = formatCleanRate(meeting({ analysisState: 'failed', cleanSentenceRate: null }));
-      expect(display.caveat).toContain('Ollama');
+      expect(display.caveat).toContain('Settings');
     });
   });
 

@@ -3,6 +3,7 @@ import { CheckCircle, XCircle, Loader2, Download, X, AlertTriangle } from 'lucid
 import { api } from '../lib/api';
 import { WhisperModelSelect } from './WhisperModelSelect';
 import { OllamaModelSelect } from './OllamaModelSelect';
+import { OpenRouterStatusPanel, isOpenRouterReady } from './OpenRouterStatusPanel';
 import { WHISPER_MODEL_CATALOG } from '../../shared/constants';
 import type { ModelCheckResult, DownloadProgressEvent } from '../../shared/types';
 
@@ -102,7 +103,8 @@ export function SystemCheckModal({ whisperModel: initialWhisper, ollamaModel: in
     }
   };
 
-  const allReady = status && status.whisperModel.available && status.ollamaModel.available;
+  const allReady = status && status.whisperModel.available &&
+    (status.openrouter ? isOpenRouterReady(status.openrouter) : status.ollamaModel.available);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
@@ -183,49 +185,52 @@ export function SystemCheckModal({ whisperModel: initialWhisper, ollamaModel: in
               )}
             </div>
 
-            {/* Ollama Model */}
-            <div className={`rounded-lg p-4 ${status.ollamaModel.available ? 'bg-navy-700/50' : 'bg-red-500/5 border border-red-500/20'}`}>
-              <div className="flex items-center gap-2 mb-1">
-                {status.ollamaModel.available
-                  ? <CheckCircle size={18} className="text-green-500" />
-                  : <XCircle size={18} className="text-red-500" />
-                }
-                <span className="text-white font-medium text-sm">Ollama Model</span>
-              </div>
-              <div className="ml-[26px] mt-1">
-                <OllamaModelSelect
-                  value={ollamaModel}
-                  disabled={pullingOllama}
-                  refreshKey={pullingOllama}
-                  onChange={m => changeModels({ whisperModel, ollamaModel: m })}
-                  className="w-full px-2 py-1.5 bg-navy-900 border border-navy-700 rounded text-white text-xs disabled:opacity-50"
-                />
-              </div>
-              {!status.ollamaModel.ollamaRunning ? (
-                <p className="text-orange-400 text-xs ml-[26px] mt-1">
-                  Ollama is not running. Start Ollama first.
-                </p>
-              ) : status.ollamaModel.available ? (
-                <p className="text-green-400 text-xs ml-[26px] mt-1">Ready to use</p>
-              ) : (
-                <div className="ml-[26px] mt-2">
-                  {pullingOllama ? (
-                    <div className="flex items-center gap-2 text-blue-400 text-xs">
-                      <Loader2 size={14} className="animate-spin" />
-                      Pulling model... this may take a few minutes
-                    </div>
-                  ) : (
-                    <button
-                      onClick={handlePullOllama}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs rounded transition-colors"
-                    >
-                      <Download size={14} />
-                      Pull Model
-                    </button>
-                  )}
+            {status.openrouter ? (
+              <OpenRouterStatusPanel status={status.openrouter} />
+            ) : (
+              <div className={`rounded-lg p-4 ${status.ollamaModel.available ? 'bg-navy-700/50' : 'bg-red-500/5 border border-red-500/20'}`}>
+                <div className="flex items-center gap-2 mb-1">
+                  {status.ollamaModel.available
+                    ? <CheckCircle size={18} className="text-green-500" />
+                    : <XCircle size={18} className="text-red-500" />
+                  }
+                  <span className="text-white font-medium text-sm">Ollama Model</span>
                 </div>
-              )}
-            </div>
+                <div className="ml-[26px] mt-1">
+                  <OllamaModelSelect
+                    value={ollamaModel}
+                    disabled={pullingOllama}
+                    refreshKey={pullingOllama}
+                    onChange={m => changeModels({ whisperModel, ollamaModel: m })}
+                    className="w-full px-2 py-1.5 bg-navy-900 border border-navy-700 rounded text-white text-xs disabled:opacity-50"
+                  />
+                </div>
+                {!status.ollamaModel.ollamaRunning ? (
+                  <p className="text-orange-400 text-xs ml-[26px] mt-1">
+                    Ollama is not running. Start Ollama first.
+                  </p>
+                ) : status.ollamaModel.available ? (
+                  <p className="text-green-400 text-xs ml-[26px] mt-1">Ready to use</p>
+                ) : (
+                  <div className="ml-[26px] mt-2">
+                    {pullingOllama ? (
+                      <div className="flex items-center gap-2 text-blue-400 text-xs">
+                        <Loader2 size={14} className="animate-spin" />
+                        Pulling model... this may take a few minutes
+                      </div>
+                    ) : (
+                      <button
+                        onClick={handlePullOllama}
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs rounded transition-colors"
+                      >
+                        <Download size={14} />
+                        Pull Model
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 

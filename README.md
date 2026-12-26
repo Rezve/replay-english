@@ -2,7 +2,7 @@
 
 Replay English helps you improve your spoken English by recording what you actually say in meetings and practice sessions. It then shows you the mistakes you keep making.
 
-Everything runs on your own computer. Your audio, transcripts and analysis are never sent to any cloud service.
+By default, everything runs on your own computer, and your audio, transcripts and analysis are never sent to any cloud service. If you prefer, you can have your transcripts analysed by a cloud model through your own [OpenRouter](https://openrouter.ai) account. Your audio stays on your computer either way.
 
 ## Download
 
@@ -31,6 +31,16 @@ Replay English uses two free, local engines.
 |---|---|---|
 | **Whisper** | Turns your speech into text | **Windows:** installed from inside the app. Open the **Setup** page and download the binary (CPU, or CUDA 12 if you have an NVIDIA GPU). **macOS:** `brew install whisper-cpp`. **Linux:** [build whisper.cpp](https://github.com/ggml-org/whisper.cpp#quick-start) and put `whisper-cli` on your `PATH` or in `~/.local/bin`. On every system, download a speech model from the **Setup** page. |
 | **Ollama** | Checks your grammar and phrasing | Install from [ollama.com](https://ollama.com), then run `ollama pull qwen2.5:7b` in a terminal. |
+
+### Using OpenRouter instead of Ollama
+
+If your computer can't run a local model well, you can use a cloud model for the analysis:
+
+1. Create an API key at [openrouter.ai/keys](https://openrouter.ai/keys).
+2. In **Settings → Engine**, set **Analysis runs on** to **OpenRouter**, then paste the key and save it.
+3. Choose a model. The list shows what each one costs, and OpenRouter bills usage to your account.
+
+You don't need Ollama in this case. You still need Whisper, because speech is always turned into text on your computer.
 
 The **Setup** page shows a green check next to each part once it's ready.
 
@@ -62,7 +72,7 @@ After each recording you get a report with these tabs:
 - **Summary** and **Action Items.** Key points of the conversation, plus tasks with their owners and deadlines.
 
 ### Clean-sentence score
-The main score is the **percentage of your sentences that were correct**. If a sentence couldn't be checked (for example because Ollama wasn't running), it's left out of the score. The report then says the analysis is incomplete, so a failed check never shows up as a perfect score.
+The main score is the **percentage of your sentences that were correct**. If a sentence couldn't be checked (for example because Ollama wasn't running, or your OpenRouter credits ran out), it's left out of the score. The report then says the analysis is incomplete, so a failed check never shows up as a perfect score.
 
 ### Mistakes grouped into habits
 Mistakes are sorted into 17 categories across three areas:
@@ -86,12 +96,15 @@ See your progress over time: total recordings, the share of sentences you got ri
 ### Settings
 - Transcription language (English or Bengali)
 - Whisper model, and Ollama model and address. You can point the app at an Ollama server in WSL, Docker or on another machine.
+- Where analysis runs: Ollama, or OpenRouter with your own API key and choice of model
 - Analysis depth, and the default mode for new recordings
 - Audio chunk length and model context size, for slower or faster machines
 
 ## Privacy
 
-Recordings, transcripts and results are stored in a local database under `%APPDATA%\Replay English`. The app only uses the internet to download the Whisper binary and models, and to check for app updates.
+Recordings, transcripts and results are stored in a local database under `%APPDATA%\Replay English`. With Ollama, the app only uses the internet to download the Whisper binary and models, and to check for app updates.
+
+If you switch to OpenRouter, the text of your transcripts is sent to OpenRouter and to the company running the model you choose. That includes what you said in meetings, so check that you're allowed to share it. Audio is never sent. By default the app only uses providers that don't collect your data, and you can change this in Settings. Your API key is stored encrypted on your computer.
 
 ## For developers
 
