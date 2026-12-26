@@ -211,3 +211,109 @@ export function segmentSentence<T>(text: string, spans: SpanRef<T>[]): TextRun<T
 
   return runs.length > 0 ? runs : [{ text, owner: null }];
 }
+
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+const TRAILING_PUNCTUATION = /[.,!?;:]+$/;
+
+/**
+ * Apostrophes inside words. Normalizing drops them, which would let "its" match
+ * "it's", a pair that is often the mistake itself.
+ */
+function innerApostrophes(text: string): number {
+  return (text.match(/(?<=\p{L})['’](?=\p{L})/gu) ?? []).length;
+}
+
+/**
+ * Finds every whole-word occurrence of `quote`, ignoring case, punctuation and
+ * spacing. Never fuzzy: callers replace the matched text, so a near miss would
+ * strike out words that were fine.
+ */
+export function locateAll(text: string, quote: string): { start: number; end: number }[] {
+  const needle = normalizeWithMap(quote ?? '').normalized;
+  if (!needle) return [];
+
+  const { normalized, offsets } = normalizeWithMap(text);
+  const apostrophes = innerApostrophes(quote);
+  const found: { start: number; end: number }[] = [];
+
+  let from = 0;
+  for (;;) {
+    const at = normalized.indexOf(needle, from);
+    if (at === -1) return found;
+
+    const after = at + needle.length;
+    const start = offsets[at];
+    const end = offsets[after - 1] + 1;
+    const wholeWords =
+      !WORD_CHAR.test(normalized[at - 1] ?? '') && !WORD_CHAR.test(normalized[after] ?? '');
+
+    if (wholeWords && innerApostrophes(text.slice(start, end)) === apostrophes) {
+      found.push({ start, end });
+      from = after;
+    } else {
+      from = at + 1;
+    }
+  }
+}
+
+export interface Correction {
+  original: string;
+  corrected: string;
+  severity: 'minor' | 'moderate' | 'major';
+}
+
+/** A run of transcript; `corrected` is what should replace it when `issue` is set. */
+export interface CorrectedRun<T> {
+  text: string;
+  issue: T | null;
+  corrected: string | null;
+}
+
+/**
+ * Places corrections inside a whole transcript.
+ *
+ * The analysis reports a repeated phrase only once, so a phrase is marked
+ * wherever it occurs. A single word is marked only the first time, since it may
+ * well be right elsewhere. Whatever could not be shown comes back in `unplaced`
+ * so the caller can say so.
+ */
+export function markCorrections<T extends Correction>(
+  text: string,
+  issues: T[]
+): { runs: CorrectedRun<T>[]; unplaced: T[] } {
+  const usable = issues.filter(issue => {
+    const original = issue.original?.trim();
+    const corrected = issue.corrected?.trim();
+    return original && corrected && original !== corrected;
+  });
+
+  const spans = usable.flatMap(issue => {
+    const matches = locateAll(text, issue.original);
+    const isPhrase = normalizeWithMap(issue.original).normalized.includes(' ');
+    return (isPhrase ? matches : matches.slice(0, 1))
+      .map(match => ({ ...match, severity: issue.severity, owner: issue }));
+  });
+
+  const placed = new Set<T>();
+  let cursor = 0;
+  const runs = segmentSentence(text, spans).map((run): CorrectedRun<T> => {
+    cursor += run.text.length;
+    const issue = run.owner;
+    if (!issue) return { text: run.text, issue: null, corrected: null };
+
+    placed.add(issue);
+    // A match never includes the punctuation after it, so a correction that
+    // carries its own would double up ("home.,") or end a sentence early.
+    const redundant =
+      TRAILING_PUNCTUATION.test(text[cursor] ?? '') ||
+      TRAILING_PUNCTUATION.test(issue.original.trim());
+    const corrected = issue.corrected.trim();
+    return {
+      text: run.text,
+      issue,
+      corrected: redundant ? corrected.replace(TRAILING_PUNCTUATION, '') : corrected,
+    };
+  });
+
+  return { runs, unplaced: usable.filter(issue => !placed.has(issue)) };
+}

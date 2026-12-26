@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { locateSpan, segmentSentence, type SpanRef } from './highlight';
+import {
+  locateAll,
+  locateSpan,
+  markCorrections,
+  segmentSentence,
+  type Correction,
+  type SpanRef,
+} from './highlight';
 
 const SENTENCE = 'I has three cats in my house';
 
@@ -161,5 +168,82 @@ describe('segmentSentence', () => {
   it('handles a span that touches the very start and end', () => {
     const runs = segmentSentence('abcdef', [span(0, 3, 'minor', 'a'), span(3, 6, 'minor', 'b')]);
     expect(runs.map(r => [r.text, r.owner])).toEqual([['abc', 'a'], ['def', 'b']]);
+  });
+});
+
+describe('locateAll', () => {
+  const found = (text: string, quote: string) =>
+    locateAll(text, quote).map(s => text.slice(s.start, s.end));
+
+  it('finds every occurrence, ignoring case and punctuation', () => {
+    expect(found('He go home. Then he go, again.', 'he go')).toEqual(['He go', 'he go']);
+  });
+
+  it('matches whole words only', () => {
+    expect(found('I have a cat', 'a')).toEqual(['a']);
+    expect(found("I'm sure I know", 'I')).toEqual(['I']);
+  });
+
+  it('does not confuse its with it\'s', () => {
+    expect(found("it's late and its cold", 'its')).toEqual(['its']);
+    expect(found('it’s late', "it's")).toEqual(['it’s']);
+  });
+
+  it('matches across a paragraph break', () => {
+    expect(found('we was\n\nhappy there', 'we was happy')).toEqual(['we was\n\nhappy']);
+  });
+
+  it('finds nothing for a paraphrase or an empty quote', () => {
+    expect(found('I has three cats', 'I has four cats')).toEqual([]);
+    expect(found('I has three cats', ' . ')).toEqual([]);
+  });
+});
+
+describe('markCorrections', () => {
+  const issue = (original: string, corrected: string, severity: Correction['severity'] = 'minor') =>
+    ({ original, corrected, severity });
+  /** Renders as ~original~corrected~ so expectations read like the screen. */
+  const show = (text: string, issues: Correction[]) => {
+    const { runs } = markCorrections(text, issues);
+    expect(runs.map(r => r.text).join('')).toBe(text);
+    return runs.map(r => (r.issue ? `~${r.text}~${r.corrected}~` : r.text)).join('');
+  };
+
+  it('marks a repeated phrase everywhere', () => {
+    expect(show('he go home and he go out', [issue('he go', 'he goes')]))
+      .toBe('~he go~he goes~ home and ~he go~he goes~ out');
+  });
+
+  it('marks a single word only the first time', () => {
+    expect(show('I has it, he has it', [issue('has', 'have')])).toBe('I ~has~have~ it, he has it');
+  });
+
+  it('does not double up punctuation', () => {
+    expect(show('He go home, then left', [issue('He go home.', 'He goes home.')]))
+      .toBe('~He go home~He goes home~, then left');
+    expect(show('He go home then left', [issue('He go home.', 'He goes home.')]))
+      .toBe('~He go home~He goes home~ then left');
+  });
+
+  it('keeps the more severe of two overlapping issues and reports the other', () => {
+    const weak = issue('he go home', 'he goes home');
+    const strong = issue('go home yesterday', 'went home yesterday', 'major');
+    const text = 'he go home yesterday';
+    expect(show(text, [weak, strong])).toBe('he ~go home yesterday~went home yesterday~');
+    expect(markCorrections(text, [weak, strong]).unplaced).toEqual([weak]);
+  });
+
+  it('reports an issue it cannot find', () => {
+    const missing = issue('completely different words', 'other words');
+    expect(markCorrections('I has a cat', [missing])).toEqual({
+      runs: [{ text: 'I has a cat', issue: null, corrected: null }],
+      unplaced: [missing],
+    });
+  });
+
+  it('skips issues that change nothing', () => {
+    const text = 'I have a cat';
+    expect(markCorrections(text, [issue('a cat', 'a cat'), issue('', 'x'), issue('cat', '')]).unplaced)
+      .toEqual([]);
   });
 });

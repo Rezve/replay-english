@@ -20,6 +20,7 @@ import { api } from '../lib/api';
 import { buildTranscriptParagraphs } from '../../shared/transcript';
 import { formatCleanRate, encouragementFor } from '../../shared/metrics';
 import { MODE_ANALYSES, GRAMMAR_RULES } from '../../shared/constants';
+import { CorrectedConversation } from '../components/report/CorrectedConversation';
 import { SentenceLine } from '../components/report/SentenceLine';
 import { RetranscribeDialog, whisperModelLabel } from '../components/report/RetranscribeDialog';
 
@@ -1490,7 +1491,8 @@ export function ReportPage() {
               {data.issues.length === 0 ? (
                 <div className="text-center py-12 text-green-400">No grammar issues found with full context analysis</div>
               ) : (
-                data.issues.map((issue, i) => (
+                <>
+                {data.issues.map((issue, i) => (
                   <div key={i} className={`rounded-lg border p-4 ${severityColors[issue.severity]}`}>
                     <span className={`text-xs px-2 py-0.5 rounded ${severityBadge[issue.severity]}`}>{issue.severity}</span>
                     <div className="mt-2 mb-2">
@@ -1501,7 +1503,13 @@ export function ReportPage() {
                     </div>
                     <p className="text-slate-300 text-sm">{issue.explanation}</p>
                   </div>
-                ))
+                ))}
+                {/* The text the analysis read, so its quotes can be found */}
+                <CorrectedConversation
+                  text={meeting.transcript ?? buildTranscriptParagraphs(meeting.segments)}
+                  issues={data.issues}
+                />
+                </>
               )}
             </div>
           );
