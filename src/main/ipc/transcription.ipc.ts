@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { eq } from 'drizzle-orm';
 import { IPC_CHANNELS, DEFAULT_SETTINGS } from '../../shared/constants';
 import { transcribeWav } from '../services/whisper.service';
+import { assertRecordingPath } from '../services/audio.service';
 import { getDb } from '../db/connection';
 import * as schema from '../db/schema';
 import type { TranscriptSegment } from '../../shared/types';
@@ -23,6 +24,7 @@ export function registerTranscriptionHandlers(_mainWindow: BrowserWindow) {
   ipcMain.handle(
     IPC_CHANNELS.TRANSCRIBE_CHUNK,
     async (_event, wavPath: string): Promise<TranscriptSegment[]> => {
+      assertRecordingPath(wavPath);
       const whisperModel = await getWhisperModel();
       const language = await getTranscriptionLanguage();
       const segments = await transcribeWav(wavPath, whisperModel, language);

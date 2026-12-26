@@ -17,3 +17,11 @@ exports.app = {
   getPath: (name) => paths[name] ?? paths.userData,
   setPath: (name, value) => { paths[name] = value; },
 };
+
+// Reversible stand-in for the OS keychain; only needs to differ from the input.
+const flip = (buffer) => Buffer.from(buffer.map((byte) => byte ^ 0xff));
+exports.safeStorage = {
+  isEncryptionAvailable: () => true,
+  encryptString: (text) => flip(Buffer.from(text, 'utf8')),
+  decryptString: (buffer) => flip(buffer).toString('utf8'),
+};

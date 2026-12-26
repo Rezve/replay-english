@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron';
 import { IPC_CHANNELS } from '../../shared/constants';
-import { saveAudioChunk, convertToWav, getAudioChunks, readAudioChunk } from '../services/audio.service';
+import { saveAudioChunk, convertToWav, assertRecordingPath, getAudioChunks, readAudioChunk } from '../services/audio.service';
 
 export function registerAudioHandlers() {
   ipcMain.handle(
@@ -13,7 +13,7 @@ export function registerAudioHandlers() {
   ipcMain.handle(
     IPC_CHANNELS.CONVERT_TO_WAV,
     async (_event, inputPath: string) => {
-      return await convertToWav(inputPath);
+      return await convertToWav(assertRecordingPath(inputPath));
     }
   );
 

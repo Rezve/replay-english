@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { SystemCheckModal } from '../components/SystemCheckModal';
 import { WhisperModelSelect } from '../components/WhisperModelSelect';
 import { OllamaModelSelect } from '../components/OllamaModelSelect';
+import { OpenRouterSettings } from '../components/OpenRouterSettings';
 import {
   MODE_ANALYSES,
   ANALYSIS_PRESETS,
@@ -13,7 +14,7 @@ import {
   serializeAnalyses,
   type AnalysisKind,
 } from '../../shared/constants';
-import type { AppSettings, RecordingMode, GrammarModeValue } from '../../shared/types';
+import type { AppSettings, LlmProvider, RecordingMode, GrammarModeValue } from '../../shared/types';
 
 const MODE_META: Record<RecordingMode, { label: string; blurb: string; Icon: typeof Mic }> = {
   solo: { label: 'Solo practice', blurb: 'Just you. Mic only.', Icon: Mic },
@@ -23,6 +24,11 @@ const MODE_META: Record<RecordingMode, { label: string; blurb: string; Icon: typ
 const GRAMMAR_MODE_META: Record<GrammarModeValue, { label: string; blurb: string }> = {
   professional: { label: 'Professional', blurb: 'Strict — flags formality & style issues' },
   conversational: { label: 'Conversational', blurb: 'Lenient — flags only clarity errors' },
+};
+
+const PROVIDER_META: Record<LlmProvider, { label: string; blurb: string }> = {
+  ollama: { label: 'This computer', blurb: 'Ollama. Free and private.' },
+  openrouter: { label: 'OpenRouter', blurb: 'Cloud models. Needs an API key.' },
 };
 
 export function SettingsPage() {
@@ -303,41 +309,70 @@ export function SettingsPage() {
           </div>
 
           <div>
-            <p className="text-slate-300 text-sm mb-1.5">Ollama model</p>
-            <OllamaModelSelect
-              value={activeSettings.ollamaModel}
-              refreshKey={showModelCheck}
-              onChange={handleOllamaModelChange}
-            />
+            <p className="text-slate-300 text-sm mb-1.5">Analysis runs on</p>
+            <div className="flex gap-3">
+              {(['ollama', 'openrouter'] as const).map(provider => (
+                <button
+                  key={provider}
+                  onClick={() => persistSettings({ ...activeSettings, llmProvider: provider })}
+                  className={`flex-1 px-4 py-2.5 rounded-lg text-sm transition-colors border text-left ${
+                    activeSettings.llmProvider === provider
+                      ? 'bg-blue-600 border-blue-500 text-white'
+                      : 'bg-navy-900 border-navy-700 text-slate-400 hover:border-navy-600 hover:text-slate-300'
+                  }`}
+                >
+                  <div className="font-semibold">{PROVIDER_META[provider].label}</div>
+                  <div className="text-xs mt-0.5 opacity-80">{PROVIDER_META[provider].blurb}</div>
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div>
-            <p className="text-slate-300 text-sm mb-1.5">Ollama address</p>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={hostDraft}
-                onChange={e => { setHostDraft(e.target.value); setHostTest('idle'); }}
-                placeholder="http://localhost:11434"
-                className="flex-1 px-3 py-2 bg-navy-900 border border-navy-700 rounded-lg text-white text-sm"
-              />
-              <button
-                onClick={handleTestHost}
-                disabled={hostTest === 'testing'}
-                className="px-3 py-2 bg-navy-700 hover:bg-navy-600 text-white rounded-lg text-sm transition-colors disabled:opacity-50 flex items-center gap-1.5"
-              >
-                {hostTest === 'testing' && <Loader2 size={14} className="animate-spin" />}
-                Test
-              </button>
-            </div>
-            <p className="mt-1.5 text-xs">
-              {hostTest === 'ok' && <span className="text-emerald-400">Connected.</span>}
-              {hostTest === 'fail' && <span className="text-red-400">No response at that address.</span>}
-              {hostTest !== 'ok' && hostTest !== 'fail' && (
-                <span className="text-slate-500">Change this if Ollama runs in WSL, Docker, or on another machine.</span>
-              )}
-            </p>
-          </div>
+          {activeSettings.llmProvider === 'openrouter' ? (
+            <OpenRouterSettings
+              settings={activeSettings}
+              onChange={updates => persistSettings({ ...activeSettings, ...updates })}
+            />
+          ) : (
+            <>
+              <div>
+                <p className="text-slate-300 text-sm mb-1.5">Ollama model</p>
+                <OllamaModelSelect
+                  value={activeSettings.ollamaModel}
+                  refreshKey={showModelCheck}
+                  onChange={handleOllamaModelChange}
+                />
+              </div>
+
+              <div>
+                <p className="text-slate-300 text-sm mb-1.5">Ollama address</p>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={hostDraft}
+                    onChange={e => { setHostDraft(e.target.value); setHostTest('idle'); }}
+                    placeholder="http://localhost:11434"
+                    className="flex-1 px-3 py-2 bg-navy-900 border border-navy-700 rounded-lg text-white text-sm"
+                  />
+                  <button
+                    onClick={handleTestHost}
+                    disabled={hostTest === 'testing'}
+                    className="px-3 py-2 bg-navy-700 hover:bg-navy-600 text-white rounded-lg text-sm transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                  >
+                    {hostTest === 'testing' && <Loader2 size={14} className="animate-spin" />}
+                    Test
+                  </button>
+                </div>
+                <p className="mt-1.5 text-xs">
+                  {hostTest === 'ok' && <span className="text-emerald-400">Connected.</span>}
+                  {hostTest === 'fail' && <span className="text-red-400">No response at that address.</span>}
+                  {hostTest !== 'ok' && hostTest !== 'fail' && (
+                    <span className="text-slate-500">Change this if Ollama runs in WSL, Docker, or on another machine.</span>
+                  )}
+                </p>
+              </div>
+            </>
+          )}
 
           <div>
             <p className="text-slate-300 text-sm mb-1.5">Audio chunk duration</p>
@@ -366,7 +401,7 @@ export function SettingsPage() {
           {showAdvanced && (
             <div className="space-y-4 mt-4">
               <div>
-                <p className="text-slate-300 text-sm mb-1.5">Model context window (tokens)</p>
+                <p className="text-slate-300 text-sm mb-1.5">Ollama context window (tokens)</p>
                 <input
                   type="number"
                   value={activeSettings.llmNumCtx}

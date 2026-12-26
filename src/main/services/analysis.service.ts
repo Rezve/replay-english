@@ -12,8 +12,8 @@ import {
   type AnalysisResult,
   type GrammarMode,
   type LlmResult,
-  type LlmFailureReason,
-} from './ollama.service';
+} from './llm.service';
+import { failureMessage, stopsRun, type LlmFailureReason, type LlmTarget } from '../../shared/llm';
 import { buildTranscriptParagraphs } from '../../shared/transcript';
 import { splitIntoSentences, SENTENCE_SPLIT_VERSION } from '../../shared/sentences';
 import { locateSpan } from '../../shared/highlight';
@@ -119,7 +119,8 @@ async function loadSentences(meetingId: string): Promise<Sentence[]> {
 // --- line-by-line pass ---
 
 export interface AnalysisRunOptions {
-  modelName: string;
+  /** Fixed for the whole run, even if the setting changes meanwhile. */
+  target: LlmTarget;
   mode: GrammarMode;
   lineByLine: boolean;
   contextTypes: ContextAnalysisType[];
@@ -144,6 +145,8 @@ interface LineByLineOutcome {
   mistakes: Mistake[];
   cancelled: boolean;
   failedSentenceIds: Set<string>;
+  /** Set when the pass gave up because every further call would fail the same way. */
+  stoppedBy?: LlmFailureReason;
 }
 
 /**
@@ -181,7 +184,7 @@ async function analyzeLineByLine(
 
     const outcome: LlmResult<AnalysisResult[]> = await analyzeSentences(
       batch.map(s => ({ index: s.sentenceIndex, text: s.text })),
-      opts.modelName,
+      opts.target,
       opts.mode
     );
 
@@ -196,8 +199,15 @@ async function analyzeLineByLine(
       console.error(
         `Analysis batch ${batchIdx + 1}/${batches.length} failed (${outcome.reason}): ${outcome.message}`
       );
-      await markSentences(batch, 'failed', outcome.reason);
-      batch.forEach(s => failedSentenceIds.add(s.id));
+      // A rejected key or an empty balance fails every batch alike; record that
+      // against the rest now instead of repeating the call for each.
+      const giveUp = stopsRun(outcome.reason);
+      const unchecked = giveUp ? batches.slice(batchIdx).flat() : batch;
+      await markSentences(unchecked, 'failed', outcome.reason);
+      unchecked.forEach(s => failedSentenceIds.add(s.id));
+      if (giveUp) {
+        return { mistakes: allMistakes, cancelled: false, failedSentenceIds, stoppedBy: outcome.reason };
+      }
       continue;
     }
 
@@ -332,7 +342,7 @@ async function resolveCategoryId(
 
 type ContextAnalysisFn = (
   transcript: string,
-  model: string,
+  target: LlmTarget,
   mode: GrammarMode
 ) => Promise<LlmResult<unknown> & { chunkCount?: number }>;
 
@@ -347,10 +357,12 @@ const contextAnalysisFns: Record<ContextAnalysisType, ContextAnalysisFn> = {
 export async function runContextAnalyses(
   meetingId: string,
   segments: TranscriptSegment[],
-  modelName: string,
+  target: LlmTarget,
   enabledTypes: ContextAnalysisType[],
   mode: GrammarMode = 'professional',
-  onProgress?: (type: ContextAnalysisType, done: boolean) => void
+  onProgress?: (type: ContextAnalysisType, done: boolean) => void,
+  /** A failure that already ended the line-by-line pass and would end these too. */
+  priorFailure?: LlmFailureReason
 ): Promise<{ results: MeetingAnalysis[]; failedTypes: ContextAnalysisType[] }> {
   if (enabledTypes.length === 0 || segments.length === 0) return { results: [], failedTypes: [] };
 
@@ -362,6 +374,7 @@ export async function runContextAnalyses(
   const fullTranscript = meetingRow?.transcript ?? buildTranscriptParagraphs(segments);
   const results: MeetingAnalysis[] = [];
   const failedTypes: ContextAnalysisType[] = [];
+  let stoppedBy = priorFailure;
 
   for (const type of enabledTypes) {
     await db.delete(schema.meetingAnalyses).where(
@@ -377,7 +390,10 @@ export async function runContextAnalyses(
 
     onProgress?.(type, false);
 
-    const outcome = await contextAnalysisFns[type](fullTranscript, modelName, mode);
+    const outcome: Awaited<ReturnType<ContextAnalysisFn>> = stoppedBy
+      ? { ok: false, reason: stoppedBy, message: 'Skipped: an earlier call failed the same way', attempts: 0 }
+      : await contextAnalysisFns[type](fullTranscript, target, mode);
+    if (!outcome.ok && stopsRun(outcome.reason)) stoppedBy = outcome.reason;
 
     // The failure is recorded rather than skipped: a missing row renders
     // identically to "nothing found", which is what used to hide outages.
@@ -397,7 +413,7 @@ export async function runContextAnalyses(
           meetingId,
           type,
           status: 'failed',
-          errorMessage: contextFailureMessage(outcome.reason, outcome.message),
+          errorMessage: failureMessage(outcome.reason, target.provider),
           chunkCount: 0,
           content: JSON.stringify(null),
           createdAt: Date.now(),
@@ -417,21 +433,6 @@ export async function runContextAnalyses(
   }
 
   return { results, failedTypes };
-}
-
-function contextFailureMessage(reason: LlmFailureReason, detail: string): string {
-  switch (reason) {
-    case 'model':
-      return 'The selected Ollama model is not available. Pull it, then re-run.';
-    case 'network':
-      return 'Could not reach Ollama. Check that it is running, then re-run.';
-    case 'parse':
-      return 'The model returned a response that could not be read. Re-running usually fixes this.';
-    case 'cancelled':
-      return 'Analysis was stopped before this finished.';
-    default:
-      return detail;
-  }
 }
 
 // --- the single run entry point ---
@@ -464,11 +465,13 @@ export async function runAnalysis(
 
   let mistakes: Mistake[] = [];
   let cancelled = false;
+  let stoppedBy: LlmFailureReason | undefined;
 
   if (opts.lineByLine) {
     const outcome = await analyzeLineByLine(meetingId, sentences, opts);
     mistakes = outcome.mistakes;
     cancelled = outcome.cancelled;
+    stoppedBy = outcome.stoppedBy;
   }
 
   const context = cancelled
@@ -476,10 +479,11 @@ export async function runAnalysis(
     : await runContextAnalyses(
         meetingId,
         segments,
-        opts.modelName,
+        opts.target,
         opts.contextTypes,
         opts.mode,
-        opts.onContextProgress
+        opts.onContextProgress,
+        stoppedBy
       );
 
   if (!cancelled && isAnalysisCancelled(meetingId)) cancelled = true;
@@ -594,7 +598,7 @@ export async function recalculateMeetingMetrics(
 
 /**
  * Re-runs only the sentences that were never successfully checked, so a
- * recovered Ollama does not mean re-analysing the whole recording.
+ * recovered engine does not mean re-analysing the whole recording.
  */
 export async function retryFailedSentences(
   meetingId: string,

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Play, AlertTriangle } from 'lucide-react';
 import { segmentSentence } from '../../../shared/highlight';
+import { FAILURE_LABELS } from '../../../shared/llm';
 import type { Mistake, Sentence } from '../../../shared/types';
 
 const highlightColors: Record<string, string> = {
@@ -121,7 +122,7 @@ export function SentenceLine({
 
         {failed && (
           <p className="text-xs text-slate-600 mt-0.5">
-            not checked{sentence.failureReason ? ` (${sentence.failureReason})` : ''}
+            not checked{sentence.failureReason ? ` (${FAILURE_LABELS[sentence.failureReason] ?? sentence.failureReason})` : ''}
           </p>
         )}
       </div>

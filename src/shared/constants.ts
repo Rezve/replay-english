@@ -274,6 +274,9 @@ export function parseAnalyses(raw: string | undefined, fallback: AnalysisKind[])
 
 export const DEFAULT_SETTINGS = {
   whisperModel: 'ggml-base.en.bin',
+  llmProvider: 'ollama',
+  openrouterModel: '',
+  openrouterPrivateOnly: true,
   ollamaModel: 'qwen2.5:7b',
   ollamaHost: 'http://localhost:11434',
   transcriptionLanguage: 'en',
@@ -337,6 +340,13 @@ export const IPC_CHANNELS = {
   // Settings
   GET_SETTINGS: 'settings:get',
   UPDATE_SETTINGS: 'settings:update',
+
+  // OpenRouter
+  GET_OPENROUTER_KEY_STATUS: 'openrouter:get-key-status',
+  SET_OPENROUTER_KEY: 'openrouter:set-key',
+  CLEAR_OPENROUTER_KEY: 'openrouter:clear-key',
+  TEST_OPENROUTER_KEY: 'openrouter:test-key',
+  LIST_OPENROUTER_MODELS: 'openrouter:list-models',
 
   // Prerequisites
   CHECK_PREREQUISITES: 'prerequisites:check',

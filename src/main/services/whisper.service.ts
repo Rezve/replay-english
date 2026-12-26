@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import https from 'node:https';
-import http from 'node:http';
 import AdmZip from 'adm-zip';
+import { assertSafePathSegment } from '../../shared/path-safety';
 import type { GpuInfo, WhisperBinaryVariant } from '../../shared/types';
 
 const execFileAsync = promisify(execFile);
@@ -50,7 +50,7 @@ export function getWhisperBinaryPath(): string {
 }
 
 export function getModelPath(modelName: string = 'ggml-base.en.bin'): string {
-  return path.join(getModelDir(), modelName);
+  return path.join(getModelDir(), assertSafePathSegment(modelName, 'model name'));
 }
 
 /** File names of every whisper model present in the models directory. */
@@ -302,12 +302,21 @@ function downloadFile(
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const doRequest = (requestUrl: string) => {
-      const protocol = requestUrl.startsWith('https') ? https : http;
-      protocol.get(requestUrl, { headers: { 'User-Agent': 'Replay-English/1.0' } }, (response) => {
+      // These files are executed or parsed by native code, so a redirect must not drop to plain HTTP.
+      if (new URL(requestUrl).protocol !== 'https:') {
+        reject(new Error('Download refused: redirected to an insecure address'));
+        return;
+      }
+      https.get(requestUrl, { headers: { 'User-Agent': 'Replay-English/1.0' } }, (response) => {
         if (response.statusCode === 301 || response.statusCode === 302) {
           const redirectUrl = response.headers.location;
           if (redirectUrl) {
-            doRequest(redirectUrl);
+            response.resume();
+            try {
+              doRequest(new URL(redirectUrl, requestUrl).toString());
+            } catch (err) {
+              reject(err);
+            }
             return;
           }
         }

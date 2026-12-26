@@ -86,6 +86,18 @@ const electronAPI: ElectronAPI = {
   updateSettings: (settings) =>
     ipcRenderer.invoke(IPC_CHANNELS.UPDATE_SETTINGS, settings),
 
+  // OpenRouter
+  getOpenRouterKeyStatus: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.GET_OPENROUTER_KEY_STATUS),
+  setOpenRouterKey: (key: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SET_OPENROUTER_KEY, key),
+  clearOpenRouterKey: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.CLEAR_OPENROUTER_KEY),
+  testOpenRouterKey: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.TEST_OPENROUTER_KEY),
+  listOpenRouterModels: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.LIST_OPENROUTER_MODELS),
+
   retryFailedSentences: (meetingId: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.RETRY_FAILED_SENTENCES, meetingId),
 

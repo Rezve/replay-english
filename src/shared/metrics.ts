@@ -44,7 +44,7 @@ export function formatCleanRate(meeting: Pick<
     return {
       headline: 'Not checked yet',
       percent: null,
-      caveat: 'Analysis failed — check that Ollama is running, then retry.',
+      caveat: 'Analysis failed — check your analysis engine in Settings, then retry.',
       tone: 'warning',
     };
   }

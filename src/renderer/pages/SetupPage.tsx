@@ -3,6 +3,7 @@ import { CheckCircle, XCircle, Loader2, RefreshCw, Download, Cpu, Zap } from 'lu
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { WhisperModelSelect } from '../components/WhisperModelSelect';
+import { OPENROUTER_KEY_MESSAGES, OPENROUTER_MODEL_MESSAGES } from '../components/OpenRouterStatusPanel';
 import { WHISPER_MODEL_CATALOG } from '../../shared/constants';
 import type { PrerequisiteStatus, DownloadProgressEvent, GpuInfo, WhisperBinaryVariant, AppSettings } from '../../shared/types';
 
@@ -21,8 +22,8 @@ export function SetupPage() {
   const [items, setItems] = useState<PrerequisiteItem[]>([
     { name: 'Whisper Binary', description: 'Speech-to-text engine', status: 'checking' },
     { name: 'Whisper Model', description: 'English language model', status: 'checking' },
-    { name: 'Ollama', description: 'Local LLM runtime', status: 'checking' },
-    { name: 'Ollama Model', description: 'Grammar analysis model', status: 'checking' },
+    { name: 'Analysis engine', description: 'Checks your grammar and phrasing', status: 'checking' },
+    { name: 'Analysis model', description: 'Grammar analysis model', status: 'checking' },
     { name: 'FFmpeg', description: 'Audio conversion tool', status: 'checking' },
   ]);
   const [checking, setChecking] = useState(false);
@@ -59,18 +60,31 @@ export function SetupPage() {
           status: status.whisperModel ? 'ok' : 'error',
           hint: status.whisperModel ? undefined : `Model ${settings.whisperModel} not downloaded`,
         },
-        {
+        ...(status.openrouter ? [
+          {
+            name: 'OpenRouter key',
+            description: 'Cloud analysis',
+            status: (status.openrouter.key === 'ok' ? 'ok' : 'error') as CheckStatus,
+            hint: status.openrouter.key === 'ok' ? undefined : OPENROUTER_KEY_MESSAGES[status.openrouter.key],
+          },
+          {
+            name: 'OpenRouter model',
+            description: `Grammar analysis model (${status.openrouter.model || 'none chosen'})`,
+            status: (status.openrouter.modelCheck === 'ok' ? 'ok' : 'error') as CheckStatus,
+            hint: status.openrouter.modelCheck === 'ok' ? undefined : OPENROUTER_MODEL_MESSAGES[status.openrouter.modelCheck],
+          },
+        ] : [{
           name: 'Ollama',
           description: 'Local LLM runtime',
-          status: status.ollamaRunning ? 'ok' : 'error',
+          status: (status.ollamaRunning ? 'ok' : 'error') as CheckStatus,
           hint: status.ollamaRunning ? undefined : 'Install Ollama from ollama.com and make sure it is running',
         },
         {
           name: 'Ollama Model',
           description: `Grammar analysis model (${settings.ollamaModel})`,
-          status: status.ollamaModel ? 'ok' : 'error',
+          status: (status.ollamaModel ? 'ok' : 'error') as CheckStatus,
           hint: status.ollamaModel ? undefined : `Run: ollama pull ${settings.ollamaModel}`,
-        },
+        }]),
         {
           name: 'FFmpeg',
           description: 'Audio conversion tool',
@@ -257,6 +271,19 @@ export function SetupPage() {
             );
           })}
         </div>
+        {appSettings && (
+          <p className="text-slate-400 text-xs mb-4">
+            {appSettings.llmProvider === 'openrouter'
+              ? 'Analysis is set to run on OpenRouter. '
+              : 'No room for a local model? Analysis can run on OpenRouter with your own API key instead. '}
+            <button
+              onClick={() => navigate('/settings')}
+              className="text-blue-400 hover:text-blue-300 underline"
+            >
+              Open Settings
+            </button>
+          </p>
+        )}
         <div className="flex gap-3">
           {hasErrors && (
             <button

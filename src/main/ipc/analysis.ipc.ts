@@ -11,7 +11,7 @@ import {
   cancelAnalysis,
   type AnalysisRunOptions,
 } from '../services/analysis.service';
-import { getSettings, analysesFor, grammarModeFor } from '../services/settings.service';
+import { getSettings, analysesFor, grammarModeFor, llmTargetFor } from '../services/settings.service';
 import {
   transcribeChunks,
   cancelTranscription,
@@ -87,7 +87,7 @@ export function registerAnalysisHandlers(mainWindow: BrowserWindow) {
     const { lineByLine, contextTypes } = analysesFor(settings, recordingMode);
 
     return {
-      modelName: settings.ollamaModel,
+      target: llmTargetFor(settings),
       // The standard stamped on the recording wins; fall back to the setting.
       mode: meeting?.grammarMode ?? grammarModeFor(settings, recordingMode),
       lineByLine,
@@ -344,7 +344,7 @@ export function registerAnalysisHandlers(mainWindow: BrowserWindow) {
       const { results } = await runContextAnalyses(
         meetingId,
         segments,
-        opts.modelName,
+        opts.target,
         opts.contextTypes,
         opts.mode,
         opts.onContextProgress
@@ -363,10 +363,10 @@ export function registerAnalysisHandlers(mainWindow: BrowserWindow) {
       const opts = await runOptions(meetingId);
       const validType = type as ContextAnalysisType;
 
-      const { results, failedTypes } = await runContextAnalyses(
+      const { results } = await runContextAnalyses(
         meetingId,
         segments,
-        opts.modelName,
+        opts.target,
         [validType],
         opts.mode,
         opts.onContextProgress
@@ -374,8 +374,9 @@ export function registerAnalysisHandlers(mainWindow: BrowserWindow) {
 
       // Surface the failure instead of returning null, which the tab would
       // render as "nothing found".
-      if (failedTypes.length > 0) {
-        throw new Error(`${validType} analysis could not be completed. Check that Ollama is running, then try again.`);
+      const failure = results.find(r => r.status === 'failed');
+      if (failure) {
+        throw new Error(failure.errorMessage ?? 'This analysis could not be completed.');
       }
 
       return results[0] ?? null;
@@ -383,7 +384,7 @@ export function registerAnalysisHandlers(mainWindow: BrowserWindow) {
   );
 
   // Re-check only the sentences that were never successfully analysed, so a
-  // recovered Ollama does not mean re-running the whole recording.
+  // recovered engine does not mean re-running the whole recording.
   ipcMain.handle(
     IPC_CHANNELS.RETRY_FAILED_SENTENCES,
     async (_event, meetingId: string) => {

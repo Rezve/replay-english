@@ -44,7 +44,16 @@ export type AnalysisRunStatus = 'ok' | 'failed';
 
 export type SentenceStatus = 'unanalyzed' | 'clean' | 'has_mistake' | 'failed';
 
-export type SentenceFailureReason = 'parse' | 'network' | 'model' | 'cancelled';
+export type SentenceFailureReason =
+  | 'parse'
+  | 'network'
+  | 'model'
+  | 'cancelled'
+  // OpenRouter only:
+  | 'auth'
+  | 'credits'
+  | 'rate_limit'
+  | 'blocked';
 
 export type SpanMatchKindValue = 'exact' | 'normalized' | 'fuzzy' | 'none';
 
@@ -319,11 +328,44 @@ export interface AnalyticsData {
   mostProblematicCategory: string | null;
 }
 
+/** Which engine analyses transcripts. Transcription is always local. */
+export type LlmProvider = 'ollama' | 'openrouter';
+
+export interface OpenRouterModel {
+  id: string;
+  name: string;
+  contextLength: number | null;
+  /** USD per million tokens; null when it varies (e.g. the auto router). */
+  promptPrice: number | null;
+  completionPrice: number | null;
+  maxCompletionTokens: number | null;
+  supportsTemperature: boolean;
+  maxTokensParam: 'max_tokens' | 'max_completion_tokens';
+  /** Null for models that do not think before answering. */
+  reasoning: { mandatory: boolean; efforts: string[] | null } | null;
+}
+
+/** What the renderer may know about the stored key — never the key itself. */
+export interface ApiKeyStatus {
+  configured: boolean;
+  last4: string | null;
+}
+
+export type OpenRouterKeyCheck = 'ok' | 'missing' | 'invalid' | 'unreachable';
+
+export interface OpenRouterStatus {
+  key: OpenRouterKeyCheck;
+  model: string;
+  modelCheck: 'ok' | 'missing' | 'invalid' | 'unreachable';
+}
+
 export interface PrerequisiteStatus {
   whisperBinary: boolean;
   /** False where whisper.cpp ships no prebuilt CLI (macOS, Linux) and the user must install it. */
   whisperBinaryDownloadable: boolean;
   whisperModel: boolean;
+  /** Set when OpenRouter is the active engine; the Ollama fields are then not checked. */
+  openrouter: OpenRouterStatus | null;
   ollamaRunning: boolean;
   ollamaModel: boolean;
   ffmpeg: boolean;
@@ -331,6 +373,11 @@ export interface PrerequisiteStatus {
 
 export interface AppSettings {
   whisperModel: string;
+  llmProvider: LlmProvider;
+  /** Empty until the user picks one, since most models cost money. */
+  openrouterModel: string;
+  /** Only route to providers that do not collect the transcripts sent to them. */
+  openrouterPrivateOnly: boolean;
   ollamaModel: string;
   ollamaHost: string;
   transcriptionLanguage: string;
@@ -402,6 +449,8 @@ export type WhisperBinaryVariant = 'cpu' | 'cuda';
 
 export interface ModelCheckResult {
   whisperModel: { name: string; available: boolean };
+  /** Set when OpenRouter is the active engine; ollamaModel is then not checked. */
+  openrouter: OpenRouterStatus | null;
   ollamaModel: { name: string; available: boolean; ollamaRunning: boolean };
 }
 
@@ -457,6 +506,13 @@ export interface ElectronAPI {
   // Settings
   getSettings(): Promise<AppSettings>;
   updateSettings(settings: Partial<AppSettings>): Promise<void>;
+
+  // OpenRouter
+  getOpenRouterKeyStatus(): Promise<ApiKeyStatus>;
+  setOpenRouterKey(key: string): Promise<ApiKeyStatus>;
+  clearOpenRouterKey(): Promise<ApiKeyStatus>;
+  testOpenRouterKey(): Promise<OpenRouterKeyCheck>;
+  listOpenRouterModels(): Promise<OpenRouterModel[]>;
 
   // Pipeline
   processMeeting(meetingId: string, options?: ProcessMeetingOptions): Promise<{ segments: TranscriptSegment[]; mistakes: Mistake[]; cancelled?: boolean }>;
